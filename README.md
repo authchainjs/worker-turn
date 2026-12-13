@@ -61,7 +61,7 @@ O Worker:
 3. Consulta `{node_url}/api/keys/{identity_id}`.
 4. Exige uma resposta com `found: true` e uma chave pública JWK EC P-256.
 5. Importa a chave pública com `CryptoHandler.mjs` e verifica a assinatura ECDSA.
-6. Somente após a validação solicita credenciais temporárias à Cloudflare.
+6. Somente após a validação consulta o Durable Object para obter as credenciais compartilhadas.
 
 O endereço do nó nunca é fixado no Worker. A assinatura vincula a identidade, o nó, o horário, o propósito e o nonce à solicitação.
 
@@ -86,7 +86,7 @@ Em caso de sucesso, a rota retorna os servidores ICE emitidos pela Cloudflare e 
 
 O array `iceServers` é retornado conforme recebido da API Cloudflare Realtime TURN. O campo `expiresAt` usa Unix time em milissegundos.
 
-O TTL é definido pelo Worker em 86400 segundos (24 horas). O cliente deve armazenar a resposta somente até a expiração e solicitar novas credenciais quando necessário. A resposta inclui `Cache-Control: no-store`.
+O TTL solicitado à Cloudflare é de 172800 segundos (48 horas), o máximo permitido. O `TurnCredentialStore` armazena a resposta em seu SQLite persistente e devolve a mesma credencial a todas as identidades enquanto ela estiver válida. Quando expira, o objeto gera e armazena uma substituta. A resposta HTTP mantém `Cache-Control: no-store`; o SDK pode armazenar a resposta no `localStorage` e reutilizá-la até `expiresAt`, sem consultar o Worker a cada chamada.
 
 ## Configuração e publicação
 
@@ -104,7 +104,7 @@ Publique o Worker:
 npm run deploy
 ```
 
-O Wrangler publica o arquivo definido em `wrangler.toml`, sem necessidade de etapa separada de build.
+O Wrangler publica o Worker e configura o Durable Object SQLite declarado em `wrangler.toml`. A primeira publicação da migração cria a classe persistente `TurnCredentialStore`.
 
 ### Secrets da Cloudflare
 
@@ -169,7 +169,7 @@ O exemplo pressupõe que o SDK já produziu os campos assinados. A chave privada
 | `405` | Método diferente de POST/OPTIONS. |
 | `413` | Corpo acima do limite permitido. |
 | `415` | Tipo de conteúdo diferente de JSON. |
-| `502` | Falha ao gerar credenciais na Cloudflare ou Secrets ausentes. |
+| `502` | Falha ao obter ou gerar credenciais TURN, ou Secrets ausentes. |
 
 ## Desenvolvimento local
 
