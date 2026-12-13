@@ -11,7 +11,6 @@ const ROUTE = "/credentials";
 const SIGNATURE_WINDOW = 120;
 const MAX_BODY_SIZE = 8192;
 const NODE_TIMEOUT = 8000;
-const TURN_TIMEOUT = 12000;
 
 const CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
@@ -98,8 +97,6 @@ function validPayload(data) {
         typeof data.node_url === "string" &&
         typeof data.issued_at === "number" &&
         Number.isSafeInteger(data.issued_at) &&
-        typeof data.nonce === "string" &&
-        /^[A-Za-z0-9_-]{16,128}$/.test(data.nonce) &&
         typeof data.signature === "string" &&
         typeof data.signed_payload === "string" &&
         data.signed_payload.length <= 4096;
@@ -119,8 +116,7 @@ async function verifyIdentitySignature(data) {
         signed.purpose !== "authchain-turn-credentials" ||
         signed.identity_id !== data.identity_id ||
         signed.node_url !== data.node_url ||
-        signed.issued_at !== data.issued_at ||
-        signed.nonce !== data.nonce
+        signed.issued_at !== data.issued_at
     ) {
         return false;
     }
