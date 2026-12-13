@@ -2,7 +2,7 @@
  * @file WorkerTurn.mjs
  * @description Issues short-lived Cloudflare TURN credentials to authenticated AuthChainJS identities.
  * @license MIT
- * @copyright Copyright (c) 2026 Lauro Moraes
+ * @copyright Copyright (c) 2026 Lauro Moraes (https://github.com/subversivo58)
  */
 
 import CryptoHandler from "./CryptoHandler.mjs";
