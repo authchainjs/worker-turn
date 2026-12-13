@@ -1,3 +1,11 @@
 name = "worker-turn"
 main = "WorkerTurn.mjs"
 compatibility_date = "2026-12-13"
+
+[[durable_objects.bindings]]
+name = "TURN_CREDENTIAL_STORE"
+class_name = "TurnCredentialStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TurnCredentialStore"]
