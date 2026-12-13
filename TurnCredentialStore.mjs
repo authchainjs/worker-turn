@@ -1,7 +1,7 @@
 /**
  * @file TurnCredentialStore.mjs
  * @description Durable Object that stores and reuses the shared AuthChainJS TURN credentials.
- * @license MIT
+ * @license MIT License (https://github.com/authchainjs/worker-turn/blob/main/LICENSE)
  * @copyright Copyright (c) 2026 Lauro Moraes (https://github.com/subversivo58)
  */
 
