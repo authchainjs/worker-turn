@@ -113,7 +113,6 @@ async function verifyIdentitySignature(data) {
 
     if (
         !signed ||
-        signed.purpose !== "authchain-turn-credentials" ||
         signed.identity_id !== data.identity_id ||
         signed.node_url !== data.node_url ||
         signed.issued_at !== data.issued_at
