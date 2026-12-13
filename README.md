@@ -9,6 +9,7 @@ O Worker é independente do servidor de sinalização. Ele não contém endereç
 ```text
 worker-turn/
 ├── WorkerTurn.mjs
+├── TurnCredentialStore.mjs
 ├── CryptoHandler.mjs
 ├── wrangler.toml
 ├── package.json
@@ -16,7 +17,8 @@ worker-turn/
 └── LICENSE
 ```
 
-- `WorkerTurn.mjs`: rota HTTP, validação da identidade e emissão das credenciais TURN.
+- `WorkerTurn.mjs`: rota HTTP e validação da assinatura da identidade.
+- `TurnCredentialStore.mjs`: Durable Object com armazenamento SQLite que mantém e reutiliza a credencial TURN compartilhada pelo sistema.
 - `CryptoHandler.mjs`: módulo criptográfico compartilhado com o Worker Blog Records.
 - `wrangler.toml`: configuração de publicação na Cloudflare.
 - `package.json`: dependência e comandos do Wrangler.
