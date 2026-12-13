@@ -1,10 +1,10 @@
 # Worker TURN
 
-Cloudflare Worker responsável por emitir credenciais temporárias do Cloudflare Realtime TURN para identidades autenticadas do AuthChainJS.
+A Cloudflare Worker that issues temporary Cloudflare Realtime TURN credentials to authenticated AuthChainJS identities.
 
-O Worker é independente do servidor de sinalização. Ele não contém endereço fixo de nó federado: cada solicitação informa o nó responsável pela identidade.
+The Worker is independent of the signaling server. It does not contain a fixed federated node address: each request identifies the node responsible for resolving the identity.
 
-## Estrutura
+## Repository structure
 
 ```text
 worker-turn/
@@ -17,29 +17,29 @@ worker-turn/
 └── LICENSE
 ```
 
-- `WorkerTurn.mjs`: rota HTTP e validação da assinatura da identidade.
-- `TurnCredentialStore.mjs`: Durable Object com armazenamento SQLite que mantém e reutiliza a credencial TURN compartilhada pelo sistema.
-- `CryptoHandler.mjs`: módulo criptográfico compartilhado com o Worker Blog Records.
-- `wrangler.toml`: configuração de publicação na Cloudflare.
-- `package.json`: dependência e comandos do Wrangler.
+- `WorkerTurn.mjs`: HTTP endpoint, request validation, and identity-signature verification.
+- `TurnCredentialStore.mjs`: SQLite-backed Durable Object that stores and reuses the system-wide TURN credentials.
+- `CryptoHandler.mjs`: shared WebCrypto utility module.
+- `wrangler.toml`: Cloudflare Worker and Durable Object deployment configuration.
+- `package.json`: Wrangler dependency and project commands.
 
-## Endpoint
+## HTTP endpoint
 
-### POST /credentials
+### `POST /credentials`
 
-A rota exige uma requisição `POST` com `Content-Type: application/json`. Requisições `GET` não emitem credenciais.
+The endpoint requires a `POST` request with `Content-Type: application/json`. A `GET` request does not issue credentials.
 
-O corpo contém:
+The request body contains:
 
-| Campo | Tipo | Descrição |
+| Field | Type | Description |
 | --- | --- | --- |
-| `identity_id` | string | Identificador da identidade AuthChainJS. |
-| `node_url` | string | URL HTTPS do nó federado que resolve a identidade. |
-| `issued_at` | number | Horário de criação da assinatura, em Unix time (segundos). |
-| `signed_payload` | string | JSON serializado exatamente com os campos assinados abaixo. |
-| `signature` | string | Assinatura ECDSA P-256/SHA-256 em Base64URL. |
+| `identity_id` | string | AuthChainJS identity identifier. |
+| `node_url` | string | HTTPS URL of the federated node that resolves the identity. |
+| `issued_at` | number | Signature creation time as Unix time in seconds. |
+| `signed_payload` | string | JSON string containing the exact fields shown below, using the same serialization used to create the signature. |
+| `signature` | string | ECDSA P-256/SHA-256 signature encoded as Base64URL. |
 
-O objeto serializado em `signed_payload` deve conter exatamente os campos abaixo, mantendo a mesma serialização usada para gerar a assinatura:
+The JSON serialized in `signed_payload` contains these three fields:
 
 ```json
 {
@@ -49,26 +49,26 @@ O objeto serializado em `signed_payload` deve conter exatamente os campos abaixo
 }
 ```
 
-A assinatura é produzida com a chave privada da identidade sobre os bytes UTF-8 da string `signed_payload`. O Worker compara os campos recebidos com o conteúdo assinado antes de validar a assinatura. O payload contém somente a identidade, o nó federado e o horário de emissão.
+The identity's private key signs the UTF-8 bytes of the `signed_payload` string. The Worker compares the externally supplied fields with the signed content before verifying the signature. The signed payload contains only the identity identifier, federated node URL, and issue time.
 
-### Validação da identidade
+## Identity verification
 
-O Worker:
+The Worker performs the following checks in order:
 
-1. Valida os campos e a janela temporal da assinatura (120 segundos).
-2. Aceita somente URL HTTPS de nó, sem credenciais, porta personalizada ou endereço local.
-3. Consulta `{node_url}/api/keys/{identity_id}`.
-4. Exige uma resposta com `found: true` e uma chave pública JWK EC P-256.
-5. Importa a chave pública com `CryptoHandler.mjs` e verifica a assinatura ECDSA.
-6. Somente após a validação consulta o Durable Object para obter as credenciais compartilhadas.
+1. Validates the request fields and the signature time window of 120 seconds.
+2. Accepts only HTTPS node URLs without embedded credentials, custom ports, or local addresses.
+3. Requests `{node_url}/api/keys/{identity_id}`.
+4. Requires a response containing `found: true` and an EC P-256 public JWK.
+5. Imports the public key through `CryptoHandler.mjs` and verifies the ECDSA signature.
+6. Accesses the Durable Object for shared TURN credentials only after successful identity verification.
 
-O endereço do nó nunca é fixado no Worker. A assinatura vincula a identidade, o nó e o horário à solicitação.
+The federated node address is never hardcoded in the Worker. The signature binds the identity, node URL, and issue time to the request.
 
-A janela temporal limita a validade de uma solicitação assinada a 120 segundos.
+A request whose `issued_at` timestamp differs from the current Unix time by more than 120 seconds is rejected before the Worker contacts the federated node or accesses the Durable Object.
 
-## Resposta
+## Successful response
 
-Em caso de sucesso, a rota retorna os servidores ICE emitidos pela Cloudflare e o horário estimado de expiração:
+On success, the endpoint returns the ICE servers issued by Cloudflare and the estimated expiration time:
 
 ```json
 {
@@ -83,51 +83,53 @@ Em caso de sucesso, a rota retorna os servidores ICE emitidos pela Cloudflare e 
 }
 ```
 
-O array `iceServers` é retornado conforme recebido da API Cloudflare Realtime TURN. O campo `expiresAt` usa Unix time em milissegundos.
+The `iceServers` array is returned from the Cloudflare Realtime TURN API response. `expiresAt` is a Unix timestamp in milliseconds.
 
-O TTL solicitado à Cloudflare é de 172800 segundos (48 horas), o máximo permitido. O `TurnCredentialStore` armazena a resposta em seu SQLite persistente e devolve a mesma credencial a todas as identidades enquanto ela estiver válida. Quando expira, o objeto gera e armazena uma substituta. A resposta HTTP mantém `Cache-Control: no-store`; o SDK pode armazenar a resposta no `localStorage` e reutilizá-la até `expiresAt`, sem consultar o Worker a cada chamada.
+The requested Cloudflare credential TTL is 172800 seconds (48 hours), the maximum allowed by the service. The `TurnCredentialStore` stores the response in persistent SQLite storage and returns the same credentials to all identities while they remain valid. After expiration, the Durable Object generates and stores a replacement.
 
-## Configuração e publicação
+The Worker response uses `Cache-Control: no-store`. The SDK may store the response in `localStorage` and reuse it until `expiresAt`, avoiding a Worker request for every connection.
 
-Requisitos: Node.js e npm disponíveis no ambiente de desenvolvimento.
+## Cloudflare configuration and deployment
 
-Instale as dependências:
+Requirements: Node.js and npm in the development environment.
+
+Install dependencies:
 
 ```bash
 npm install
 ```
 
-Publique o Worker:
+Deploy the Worker:
 
 ```bash
 npm run deploy
 ```
 
-O Wrangler publica o Worker e configura o Durable Object SQLite declarado em `wrangler.toml`. A primeira publicação da migração cria a classe persistente `TurnCredentialStore`.
+Wrangler deploys the Worker and configures the SQLite Durable Object declared in `wrangler.toml`. The first deployment applies the migration that creates the persistent `TurnCredentialStore` class.
 
-### Secrets da Cloudflare
+### Cloudflare Secrets
 
-Depois de publicar o Worker, configure os dois Secrets no ambiente Cloudflare:
+After creating the TURN key in the Cloudflare Realtime dashboard and deploying the Worker, configure these two Secrets in the Worker environment:
 
 ```bash
 npx wrangler secret put TURN_KEY_ID
 npx wrangler secret put TURN_KEY_API_TOKEN
 ```
 
-- `TURN_KEY_ID`: identificador da chave TURN criada na Cloudflare.
-- `TURN_KEY_API_TOKEN`: segredo da chave TURN.
+- `TURN_KEY_ID`: identifier (UID) of the TURN key created in Cloudflare.
+- `TURN_KEY_API_TOKEN`: secret value associated with that TURN key.
 
-Esses valores nunca devem ser enviados ao navegador, incluídos no repositório ou armazenados no código do AuthChainJS.
+These values must never be sent to the browser, committed to the repository, or stored in AuthChainJS client code.
 
-Para desenvolvimento local, use os mesmos nomes em um arquivo local `.dev.vars`, que não deve ser commitado.
+For local development, use the same variable names in a local `.dev.vars` file. Do not commit that file.
 
-## Integração no AuthChainJS
+## AuthChainJS integration
 
-O SDK prepara o objeto assinado usando a chave privada da identidade e envia os campos por `POST`:
+The SDK creates the signed payload with the identity's private key and sends the request using `POST`:
 
 ```js
 const response = await fetch(
-    "https://SEU-WORKER.workers.dev/credentials",
+    "https://YOUR-WORKER.workers.dev/credentials",
     {
         method: "POST",
         headers: {
@@ -155,29 +157,29 @@ const peerConnection = new RTCPeerConnection({
 });
 ```
 
-O exemplo pressupõe que o SDK já produziu os campos assinados. A chave privada permanece no cliente; o Worker recebe apenas a assinatura e consulta a chave pública no nó informado.
+This example assumes that the SDK has already created the signed fields. The private key remains on the client; the Worker receives only the signature and retrieves the public key from the specified node.
 
-## Respostas de erro
+## Error responses
 
-| HTTP | Significado |
+| HTTP status | Meaning |
 | --- | --- |
-| `400` | JSON ou campos inválidos. |
-| `401` | Assinatura inválida, expirada ou identidade não resolvida. |
-| `404` | Rota inexistente. |
-| `405` | Método diferente de POST/OPTIONS. |
-| `413` | Corpo acima do limite permitido. |
-| `415` | Tipo de conteúdo diferente de JSON. |
-| `502` | Falha ao obter ou gerar credenciais TURN, ou Secrets ausentes. |
+| `400` | Invalid JSON or request fields. |
+| `401` | Invalid or expired signature, or identity could not be resolved. |
+| `404` | Route not found. |
+| `405` | Method other than POST or OPTIONS. |
+| `413` | Request body exceeds the configured size limit. |
+| `415` | Content type is not JSON. |
+| `502` | TURN credential retrieval or generation failed, or required Secrets are missing. |
 
-## Desenvolvimento local
+## Local development
 
-Execute:
+Run:
 
 ```bash
 npm run dev
 ```
 
-A rota local será `http://localhost:8787/credentials`. Ela também exige uma solicitação POST assinada e os Secrets locais.
+The local endpoint is `http://localhost:8787/credentials`. It also requires a signed POST request and the local Secrets.
 
 ---
 
@@ -187,20 +189,4 @@ MIT License
 
 Copyright (c) 2026 Lauro Moraes [[AKA Subversivo58]](https://github.com/subversivo58)
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+See the [MIT License](https://github.com/authchainjs/worker-turn/blob/main/LICENSE) file for the full license text.
