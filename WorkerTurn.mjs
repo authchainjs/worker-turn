@@ -232,14 +232,20 @@ async function generateTurnCredentials(env) {
 }
 
 async function handleCredentials(request, env) {
-    const contentLength = Number(request.headers.get("Content-Length") || 0);
-    if (contentLength > MAX_BODY_SIZE) {
+    let body;
+    try {
+        body = await request.text();
+    } catch {
+        return errorResponse("Invalid request body", 400);
+    }
+
+    if (new TextEncoder().encode(body).byteLength > MAX_BODY_SIZE) {
         return errorResponse("Request body too large", 413);
     }
 
     let data;
     try {
-        data = await request.json();
+        data = JSON.parse(body);
     } catch {
         return errorResponse("Invalid JSON body", 400);
     }
