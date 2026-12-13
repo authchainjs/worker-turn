@@ -264,3 +264,5 @@ export default {
         return handleRequest(request, env);
     }
 };
+
+export {TurnCredentialStore} from "./TurnCredentialStore.mjs";
