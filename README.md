@@ -65,7 +65,7 @@ O Worker:
 
 O endereço do nó nunca é fixado no Worker. A assinatura vincula a identidade, o nó, o horário e o propósito à solicitação.
 
-A janela temporal limita a validade de uma solicitação assinada a 120 segundos. Não há nonce nem armazenamento de identificadores de solicitações.
+A janela temporal limita a validade de uma solicitação assinada a 120 segundos.
 
 ## Resposta
 
