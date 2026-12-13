@@ -1,17 +1,25 @@
 /**
  * @file WorkerTurn.mjs
  * @description Issues short-lived Cloudflare TURN credentials to authenticated AuthChainJS identities.
- * @license MIT
+ * @license MIT License (https://github.com/authchainjs/worker-turn/blob/main/LICENSE)
  * @copyright Copyright (c) 2026 Lauro Moraes (https://github.com/subversivo58)
  */
 
 import CryptoHandler from "./CryptoHandler.mjs";
 
+/** @constant {string} Public credential endpoint path. */
 const ROUTE = "/credentials";
+
+/** @constant {number} Maximum accepted signature age or clock skew, in seconds. */
 const SIGNATURE_WINDOW = 120;
+
+/** @constant {number} Maximum accepted HTTP request body size, in bytes. */
 const MAX_BODY_SIZE = 8192;
+
+/** @constant {number} Timeout for requests to the federated identity node, in milliseconds. */
 const NODE_TIMEOUT = 8000;
 
+/** @constant {Object<string, string>} CORS headers returned by the public endpoint. */
 const CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -19,6 +27,13 @@ const CORS_HEADERS = {
     "Access-Control-Max-Age": "86400"
 };
 
+/**
+ * Creates a JSON response with the Worker's standard headers.
+ *
+ * @param {*} data - Value to serialize as JSON.
+ * @param {number} [status=200] - HTTP status code.
+ * @returns {Response} JSON response with CORS and no-store headers.
+ */
 function jsonResponse(data, status = 200) {
     return new Response(JSON.stringify(data), {
         status,
@@ -30,10 +45,24 @@ function jsonResponse(data, status = 200) {
     });
 }
 
+/**
+ * Creates a JSON error response.
+ *
+ * @param {string} message - Error message returned to the client.
+ * @param {number} status - HTTP status code.
+ * @returns {Response} JSON error response.
+ */
 function errorResponse(message, status) {
     return jsonResponse({error: message}, status);
 }
 
+/**
+ * Decodes a Base64URL-encoded string into bytes.
+ *
+ * @param {string} value - Base64URL value without padding.
+ * @returns {Uint8Array} Decoded bytes.
+ * @throws {Error} If the input contains invalid Base64URL characters.
+ */
 function decodeBase64Url(value) {
     if (
         typeof value !== "string" ||
@@ -56,6 +85,15 @@ function decodeBase64Url(value) {
     return bytes;
 }
 
+/**
+ * Validates and parses a federated node URL.
+ *
+ * Only HTTPS origin URLs are accepted; local, IP-literal, credential-bearing,
+ * custom-port, path, query, and fragment URLs are rejected.
+ *
+ * @param {*} value - Candidate node URL.
+ * @returns {URL|null} Parsed URL when valid; otherwise null.
+ */
 function validNodeUrl(value) {
     if (typeof value !== "string" || value.length > 2048) {
         return null;
@@ -89,6 +127,12 @@ function validNodeUrl(value) {
     }
 }
 
+/**
+ * Checks the required shape and basic limits of a credential request.
+ *
+ * @param {*} data - Parsed request body.
+ * @returns {boolean} True when all required fields have valid basic types and lengths.
+ */
 function validPayload(data) {
     return data &&
         typeof data.identity_id === "string" &&
@@ -102,6 +146,15 @@ function validPayload(data) {
         data.signed_payload.length <= 4096;
 }
 
+/**
+ * Verifies the identity signature against the public key published by its node.
+ *
+ * The signed payload must match identity_id, node_url, and issued_at. Its
+ * timestamp is checked before any network request is made.
+ *
+ * @param {{identity_id: string, node_url: string, issued_at: number, signature: string, signed_payload: string}} data - Credential request.
+ * @returns {Promise<boolean>} True only when the identity signature is valid.
+ */
 async function verifyIdentitySignature(data) {
     let signed;
 
@@ -181,6 +234,17 @@ async function verifyIdentitySignature(data) {
 }
 
 
+/**
+ * Processes a credential request after HTTP-level validation.
+ *
+ * Validates the request body and identity signature before accessing the
+ * shared TURN credential Durable Object.
+ *
+ * @param {Request} request - Incoming HTTP request.
+ * @param {Object} env - Worker environment bindings.
+ * @param {DurableObjectNamespace} env.TURN_CREDENTIAL_STORE - Shared credential store binding.
+ * @returns {Promise<Response>} Credential response or an HTTP error response.
+ */
 async function handleCredentials(request, env) {
     let body;
     try {
@@ -228,6 +292,13 @@ async function handleCredentials(request, env) {
     }
 }
 
+/**
+ * Routes incoming requests to the credential endpoint.
+ *
+ * @param {Request} request - Incoming HTTP request.
+ * @param {Object} env - Worker environment bindings.
+ * @returns {Promise<Response>} HTTP response for the request.
+ */
 async function handleRequest(request, env) {
     const url = new URL(request.url);
 
@@ -254,7 +325,19 @@ async function handleRequest(request, env) {
     return handleCredentials(request, env);
 }
 
+/**
+ * Cloudflare Worker entry point.
+ *
+ * @type {{fetch: (request: Request, env: Object) => Promise<Response>}}
+ */
 export default {
+    /**
+     * Handles an incoming Cloudflare Worker request.
+     *
+     * @param {Request} request - Incoming HTTP request.
+     * @param {Object} env - Worker environment bindings.
+     * @returns {Promise<Response>} Result of request routing.
+     */
     async fetch(request, env) {
         return handleRequest(request, env);
     }
