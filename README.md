@@ -36,7 +36,6 @@ O corpo contém:
 | `identity_id` | string | Identificador da identidade AuthChainJS. |
 | `node_url` | string | URL HTTPS do nó federado que resolve a identidade. |
 | `issued_at` | number | Horário de criação da assinatura, em Unix time (segundos). |
-| `nonce` | string | Valor aleatório único gerado pelo cliente, em Base64URL. |
 | `signed_payload` | string | JSON serializado exatamente com os campos assinados abaixo. |
 | `signature` | string | Assinatura ECDSA P-256/SHA-256 em Base64URL. |
 
@@ -47,12 +46,11 @@ O objeto serializado em `signed_payload` deve conter exatamente os campos abaixo
     "purpose": "authchain-turn-credentials",
     "identity_id": "IDENTITY_ID",
     "node_url": "https://federated-node.example",
-    "issued_at": 1797180000,
-    "nonce": "RANDOM_BASE64URL_VALUE"
+    "issued_at": 1797180000
 }
 ```
 
-A assinatura é produzida com a chave privada da identidade sobre os bytes UTF-8 da string `signed_payload`. O Worker compara os campos recebidos com o conteúdo assinado antes de validar a assinatura.
+A assinatura é produzida com a chave privada da identidade sobre os bytes UTF-8 da string `signed_payload`. O Worker compara os campos recebidos com o conteúdo assinado antes de validar a assinatura. O payload contém somente o propósito, a identidade, o nó federado e o horário de emissão.
 
 ### Validação da identidade
 
@@ -65,9 +63,9 @@ O Worker:
 5. Importa a chave pública com `CryptoHandler.mjs` e verifica a assinatura ECDSA.
 6. Somente após a validação consulta o Durable Object para obter as credenciais compartilhadas.
 
-O endereço do nó nunca é fixado no Worker. A assinatura vincula a identidade, o nó, o horário, o propósito e o nonce à solicitação.
+O endereço do nó nunca é fixado no Worker. A assinatura vincula a identidade, o nó, o horário e o propósito à solicitação.
 
-A janela temporal limita a validade de uma solicitação assinada; o nonce é gerado para individualizar cada solicitação. Esta versão não mantém armazenamento de nonces já utilizados.
+A janela temporal limita a validade de uma solicitação assinada a 120 segundos. Não há nonce nem armazenamento de identificadores de solicitações.
 
 ## Resposta
 
@@ -140,7 +138,6 @@ const response = await fetch(
             identity_id,
             node_url,
             issued_at,
-            nonce,
             signed_payload,
             signature
         })
