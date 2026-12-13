@@ -8,7 +8,6 @@
 import CryptoHandler from "./CryptoHandler.mjs";
 
 const ROUTE = "/credentials";
-const TURN_TTL = 86400;
 const SIGNATURE_WINDOW = 120;
 const MAX_BODY_SIZE = 8192;
 const NODE_TIMEOUT = 8000;
@@ -186,50 +185,6 @@ async function verifyIdentitySignature(data) {
     }
 }
 
-async function generateTurnCredentials(env) {
-    if (
-        typeof env.TURN_KEY_ID !== "string" ||
-        !env.TURN_KEY_ID ||
-        typeof env.TURN_KEY_API_TOKEN !== "string" ||
-        !env.TURN_KEY_API_TOKEN
-    ) {
-        throw new Error("TURN secrets are not configured");
-    }
-
-    const response = await fetch(
-        "https://rtc.live.cloudflare.com/v1/turn/keys/" +
-        encodeURIComponent(env.TURN_KEY_ID) +
-        "/credentials/generate-ice-servers",
-        {
-            method: "POST",
-            headers: {
-                "Authorization": "Bearer " + env.TURN_KEY_API_TOKEN,
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ttl: TURN_TTL}),
-            signal: AbortSignal.timeout(TURN_TIMEOUT)
-        }
-    );
-
-    if (!response.ok) {
-        throw new Error("Cloudflare TURN credential generation failed");
-    }
-
-    const result = await response.json();
-
-    if (
-        !result ||
-        !Array.isArray(result.iceServers) ||
-        result.iceServers.length === 0
-    ) {
-        throw new Error("Invalid response from Cloudflare TURN API");
-    }
-
-    return {
-        iceServers: result.iceServers,
-        expiresAt: Date.now() + TURN_TTL * 1000
-    };
-}
 
 async function handleCredentials(request, env) {
     let body;
@@ -259,13 +214,22 @@ async function handleCredentials(request, env) {
     }
 
     try {
-        return jsonResponse(await generateTurnCredentials(env), 200);
-    } catch (error) {
-        const message = error?.message === "TURN secrets are not configured"
-            ? error.message
-            : "Unable to generate TURN credentials";
+        const storeId = env.TURN_CREDENTIAL_STORE.idFromName(
+            "authchainjs-shared-turn-credentials"
+        );
+        const store = env.TURN_CREDENTIAL_STORE.get(storeId);
+        const credentialResponse = await store.fetch(
+            "https://turn-credential-store/get-or-create",
+            {method: "POST"}
+        );
 
-        return errorResponse(message, 502);
+        if (!credentialResponse.ok) {
+            return errorResponse("Unable to obtain TURN credentials", 502);
+        }
+
+        return jsonResponse(await credentialResponse.json(), 200);
+    } catch {
+        return errorResponse("Unable to obtain TURN credentials", 502);
     }
 }
 
