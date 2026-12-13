@@ -1,8 +1,8 @@
 /**
  * @file CryptoHandler.mjs
  * @description WebCrypto utilities for hashing, encryption and key handling.
- * @license MIT License (https://github.com/authchainjs/worker-turn/blob/main/LICENSE)
- * @copyright Copyright (c) 2018-2026 Lauro Moraes - [https://github.com/subversivo58]
+ * @license The MIT License (MIT) - [https://github.com/subversivo58/subversivo58.github.io/blob/master/LICENSE]
+ * @copyright Copyright (c) 2010-2026 Lauro Moraes - [https://github.com/subversivo58]
  * @version 0.1.0 [development stage]
  */
 const UTILS = {
